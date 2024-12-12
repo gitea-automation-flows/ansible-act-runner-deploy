@@ -1,15 +1,16 @@
 mkdir data
 
 echo "Dont forget: "
-echo "cp root-cert for gitea to /usr/local/share/ca-certificates/."
+echo "1) Update /etc/hosts with hosts for atleast gitea."
+echo "2) cp root-cert for gitea to /usr/local/share/ca-certificates/. , then run"
 echo "openssl x509 -in root-cert.pem -inform PEM -out root-cert.crt"
 echo "sudo dpkg-reconfigure ca-certificates"
 echo ""
-echo "Set all parameters in this file"
+echo "3) Set all parameters in this file"
 echo ""
-echo "To generate config.yaml, run: "
+echo "4) To generate config.yaml, run: "
 echo "docker run --entrypoint="" --rm -it gitea/act_runner:latest act_runner generate-config > config.yaml" 
-echo "and finally, run: "
+echo "5) finally, run: "
 echo "docker-compose up -d "
 
 
