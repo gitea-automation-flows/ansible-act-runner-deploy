@@ -37,5 +37,5 @@ services:
 
       # Mount read-only copies of /etc/hosts and /etc/ssl from the host machine into the container, allowing the runner to resolve DNS names and use TLS certificates when necessary.
       - /etc/hosts:/etc/hosts:ro
-      - /etc/ssl:/etc/ssl:ro
+#      - /etc/ssl:/etc/ssl:ro
       - ./ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
