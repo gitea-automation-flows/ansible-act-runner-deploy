@@ -1,8 +1,9 @@
 mkdir data
 
 echo "Dont forget: "
-echo "1) Update /etc/hosts with hosts for atleast gitea."
-echo "2) cp root-cert for gitea to /usr/local/share/ca-certificates/. , then run"
+echo "Update /etc/hosts with hosts for atleast gitea."
+echo ""
+echo "IF APPLICABLE: cp root-cert for gitea to /usr/local/share/ca-certificates/. , then run"
 echo "openssl x509 -in root-cert.pem -inform PEM -out root-cert.crt"
 echo "sudo dpkg-reconfigure ca-certificates"
 echo ""
