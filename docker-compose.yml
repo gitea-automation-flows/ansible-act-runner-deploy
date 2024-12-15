@@ -1,15 +1,41 @@
 version: "3.8"
+# Docker Compose version 3.8 file for creating a self-hosted GitHub Actions runner using Gitea/act_runner image.
+
+# Define the service name, in this case, "runner".
 services:
   runner:
+    # Set the image for this service to gitea/act_runner:nightly.
     image: gitea/act_runner:nightly
+
+    # Define environment variables required for the GitHub Actions runner configuration.
     environment:
+      # CONFIG_FILE specifies the path to a custom configuration file, /config.yaml in this case.
       CONFIG_FILE: /config.yaml
+
+      # GITEA_INSTANCE_URL is the URL of the GitHub instance hosting the repository containing the runner configuration (e.g., http://my-gitlab-instance.com).
       GITEA_INSTANCE_URL: "${INSTANCE_URL}"
+
+      # GITEA_RUNNER_REGISTRATION_TOKEN is the token used to register the runner with the GitHub instance.
       GITEA_RUNNER_REGISTRATION_TOKEN: "${REGISTRATION_TOKEN}"
+
+      # GITEA_RUNNER_NAME specifies a name for the GitHub Actions runner, which will be visible in the GitHub Actions web interface.
       GITEA_RUNNER_NAME: "${RUNNER_NAME}"
+
+      # GITEA_RUNNER_LABELS is a comma-separated list of labels that can be used to filter and group runners in the GitHub Actions web interface.
       GITEA_RUNNER_LABELS: "${RUNNER_LABELS}"
+
+    # Define volumes for this service, which allow data to be persisted across container restarts.
     volumes:
+      # Mount /config.yaml from the host machine into the container at /config.yaml.
       - ./config.yaml:/config.yaml
+
+      # Mount a local directory, ./data, into the container at /data. This is where runner logs and artifacts are stored by default.
       - ./data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
+
+      # Grant read-only access to the Docker socket inside the container, allowing it to interact with the host's Docker environment.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+      # Mount read-only copies of /etc/hosts and /etc/ssl from the host machine into the container, allowing the runner to resolve DNS names and use TLS certificates when necessary.
+      - /etc/hosts:/etc/hosts:ro
       - /etc/ssl:/etc/ssl:ro
+      - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates:ro
