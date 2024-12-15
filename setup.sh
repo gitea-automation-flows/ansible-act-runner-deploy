@@ -14,7 +14,7 @@ echo "5) finally, run: "
 echo "docker-compose up -d "
 
 
-export INSTANCE_URL=
-export REGISTRATION_TOKEN=
-export RUNNER_NAME= 
-export RUNNER_LABELS= 
+export INSTANCE_URL=https://gitea.velvetguy.se
+export REGISTRATION_TOKEN=THhZupUw3s2Aup9bv5aFflrwZox3zdAJEODb7k97
+export RUNNER_NAME=pi5
+export RUNNER_LABELS=portainer,gitea,pi5,casaos
