@@ -1,0 +1,19 @@
+[Unit]
+Description=Gitea Act Runner Service (Podman dind rootless)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Running as the current non-root user (modify if needed)
+User={{ ansible_user_id }}
+# Note: Customize the command options as required for your runner
+ExecStart=/usr/bin/podman run --rm \
+  --name gitea-act-runner \
+  --env GITEA_RUNNER_TOKEN={{ gitea_runner_token }} \
+  --env GITEA_URL={{ gitea_url }} \
+  --volume /var/run/podman/podman.sock:/var/run/docker.sock:ro \
+  {{ podman_image_name }}
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

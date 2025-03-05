@@ -1,0 +1,84 @@
+---
+- name: Install and configure Gitea Act Runner on Fedora/RHEL (Podman)
+  hosts: linux
+  become: yes
+  vars:
+    # Customize these variables as needed
+    gitea_runner_token: "your_runner_token_here"
+    gitea_url: "https://your.gitea.instance"
+    podman_image_file: "/opt/airgap-files/gitea-act-runner.tar"
+    podman_image_name: "gitea-act-runner:latest"
+  tasks:
+    - name: Ensure required packages (podman) are installed
+      dnf:
+        name: podman
+        state: present
+      when: ansible_os_family == "RedHat"
+
+    - name: Load Gitea Act Runner container image from airgap file
+      command: "podman load -i {{ podman_image_file }}"
+      args:
+        creates: "/var/lib/containers/storage/overlay-images/{{ podman_image_name | replace(':', '_') }}"
+      register: podman_load_result
+      changed_when: "'Loaded image:' in podman_load_result.stdout"
+
+    - name: Deploy systemd service file for Gitea Act Runner
+      template:
+        src: templates/gitea-act-runner.service.j2
+        dest: /etc/systemd/system/gitea-act-runner.service
+        mode: "0644"
+      notify: Reload systemd
+
+    - name: Ensure Gitea Act Runner service is enabled and started
+      systemd:
+        name: gitea-act-runner.service
+        enabled: yes
+        state: started
+
+  handlers:
+    - name: Reload systemd
+      command: systemctl daemon-reload
+
+---
+
+- name: Install and configure Gitea Act Runner on Windows
+  hosts: windows
+  vars:
+    # Customize these variables as needed
+    gitea_runner_token: "your_runner_token_here"
+    gitea_url: "https://your.gitea.instance"
+    runner_install_dir: "C:\\Program Files\\GiteaActRunner"
+    runner_binary: "gitea-act-runner.exe"
+    nssm_path: "C:\\Tools\\nssm.exe"  # Adjust to the local path of nssm.exe
+  tasks:
+    - name: Create installation directory for Gitea Act Runner
+      win_file:
+        path: "{{ runner_install_dir }}"
+        state: directory
+
+    - name: Copy Gitea Act Runner binary from airgap files
+      win_copy:
+        src: "files/{{ runner_binary }}"
+        dest: "{{ runner_install_dir }}\\{{ runner_binary }}"
+        mode: '0755'
+
+    - name: Copy NSSM executable from airgap files (if needed)
+      win_copy:
+        src: "files/nssm.exe"
+        dest: "{{ nssm_path }}"
+        mode: '0755'
+
+    - name: Install Gitea Act Runner as a Windows service using NSSM
+      win_command: >
+        "{{ nssm_path }} install GiteaActRunner
+        {{ runner_install_dir }}\\{{ runner_binary }}
+        --set AppParameters '--token {{ gitea_runner_token }} --gitea-url {{ gitea_url }}'"
+      args:
+        creates: "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\GiteaActRunner"
+      register: nssm_install
+
+    - name: Start the Gitea Act Runner service
+      win_service:
+        name: GiteaActRunner
+        state: started
+        start_mode: auto
