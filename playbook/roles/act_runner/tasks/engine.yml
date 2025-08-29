@@ -1,0 +1,90 @@
+---
+# Try Podman first
+- name: "Engine | Check if podman present"
+  ansible.builtin.command: podman --version
+  register: podman_check
+  changed_when: false
+  failed_when: false
+
+- name: "Engine | Install Podman (Debian/Ubuntu)"
+  ansible.builtin.apt:
+    name:
+      - podman
+      - uidmap
+      - slirp4netns
+      - fuse-overlayfs
+    state: present
+    update_cache: true
+  when:
+    - podman_check.rc != 0
+    - ansible_os_family == 'Debian'
+
+- name: "Engine | Install Podman (RedHat family)"
+  ansible.builtin.dnf:
+    name:
+      - podman
+    state: present
+  when:
+    - podman_check.rc != 0
+    - ansible_os_family == 'RedHat'
+
+- name: "Engine | Re-check podman"
+  ansible.builtin.command: podman --version
+  register: podman_check_after
+  changed_when: false
+  failed_when: false
+
+- name: "Engine | Decide on engine"
+  ansible.builtin.set_fact:
+    container_engine: >-
+      {{ 'podman' if (engine_preference == 'podman' and podman_check_after.rc == 0) else 'docker' }}
+
+# If docker is needed, install it
+- name: "Engine | Install Docker (Debian/Ubuntu)"
+  ansible.builtin.apt:
+    name:
+      - docker.io
+    state: present
+    update_cache: true
+  when:
+    - container_engine == 'docker'
+    - ansible_os_family == 'Debian'
+
+- name: "Engine | Install Docker (RedHat family via moby)"
+  ansible.builtin.dnf:
+    name:
+      - moby-engine
+      - moby-cli
+    state: present
+  when:
+    - container_engine == 'docker'
+    - ansible_os_family == 'RedHat'
+
+- name: "Engine | Ensure docker service running (if docker)"
+  ansible.builtin.systemd:
+    name: docker
+    state: started
+    enabled: true
+  when: container_engine == 'docker'
+
+# Rootless Podman socket for job containers
+- name: "Engine | Enable linger for user (rootless Podman)"
+  ansible.builtin.command: loginctl enable-linger {{ runner_user }}
+  when:
+    - container_engine == 'podman'
+    - manage_user_linger | bool
+  changed_when: true
+
+- name: "Engine | Start user podman.socket"
+  ansible.builtin.systemd:
+    name: podman.socket
+    state: started
+    enabled: true
+    scope: user
+  become: true
+  become_user: "{{ runner_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ runner_uid }}"
+  when:
+    - container_engine == 'podman'
+    - manage_podman_user_socket | bool

@@ -1,0 +1,18 @@
+---
+# Group defaults for all hosts in group `runners`
+act_runner_image: gitea/act_runner:nightly
+engine_preference: podman
+
+# Service account and persistence
+runner_user: gitea
+data_dir: /srv/gitea-act-runner
+
+# TLS trust directory from host (mounted read-only into container)
+tls_cert_dir: /etc/ssl/certs
+
+# Optional tunables (override per-host as needed)
+runner_labels: linux,podman
+service_restart_sec: 2
+act_runner_env: {}
+container_additional_volumes: []
+container_additional_args: []

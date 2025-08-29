@@ -1,0 +1,20 @@
+all:
+  children:
+    runners:
+      hosts:
+        runner-host-1:
+          ansible_host: 192.0.2.10
+          runner_user: gitea
+          data_dir: /srv/gitea-act-runner
+          gitea_url: https://gitea.example.com
+          runner_token: "REPLACE_WITH_REGISTRATION_TOKEN"
+          runner_name: runner-host-1
+          runner_labels: workstation,gitea
+        runner-host-2:
+          ansible_host: 198.51.100.22
+          runner_user: act
+          data_dir: /opt/act-runner
+          gitea_url: https://gitea.example.com
+          runner_token: "REPLACE_WITH_REGISTRATION_TOKEN"
+          runner_name: runner-host-2
+          runner_labels: linux,podman

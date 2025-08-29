@@ -1,0 +1,54 @@
+---
+- name: "Preflight | Ensure required vars provided"
+  ansible.builtin.assert:
+    that:
+      - gitea_url is not none
+      - runner_token is not none
+      - runner_user is not none
+      - data_dir is not none
+    fail_msg: "Missing one or more required variables: gitea_url, runner_token, runner_user, data_dir"
+
+- name: "User | Ensure service account exists"
+  ansible.builtin.user:
+    name: "{{ runner_user }}"
+    shell: /bin/bash
+    create_home: true
+
+- name: "Facts | Lookup runner UID"
+  ansible.builtin.command: getent passwd {{ runner_user }}
+  register: runner_passwd
+  changed_when: false
+
+- name: "Facts | Set runner_uid"
+  ansible.builtin.set_fact:
+    runner_uid: "{{ runner_passwd.stdout.split(':')[2] | int }}"
+
+- name: "Dirs | Ensure data directory exists"
+  ansible.builtin.file:
+    path: "{{ data_dir }}"
+    state: directory
+    owner: "{{ runner_user }}"
+    group: "{{ runner_user }}"
+    mode: "0750"
+
+- name: "Engine | Determine and install container engine (prefer podman)"
+  ansible.builtin.include_tasks: engine.yml
+
+- name: "Config | Generate config.yaml if missing"
+  ansible.builtin.include_tasks: generate_config.yml
+
+- name: "Service | Deploy systemd unit for act-runner"
+  ansible.builtin.template:
+    src: gitea-act-runner.service.j2
+    dest: /etc/systemd/system/gitea-act-runner.service
+    mode: "0644"
+
+- name: "Service | Reload systemd"
+  ansible.builtin.command: systemctl daemon-reload
+  changed_when: true
+
+- name: "Service | Enable and start act-runner"
+  ansible.builtin.systemd:
+    name: gitea-act-runner.service
+    enabled: true
+    state: started

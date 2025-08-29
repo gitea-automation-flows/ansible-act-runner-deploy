@@ -1,0 +1,21 @@
+---
+# Defaults for act_runner role
+act_runner_image: "gitea/act_runner:nightly"
+runner_user: "gitea"
+runner_name: "{{ inventory_hostname }}"
+runner_labels: "workstation,gitea"
+data_dir: "/srv/gitea-act-runner"
+gitea_url: "https://gitea.example.com"
+runner_token: "CHANGEME"
+engine_preference: "podman"  # prefer podman; fallback to docker when not available
+
+# TLS trust from host
+tls_cert_dir: "/etc/ssl/certs"
+
+# Optional tunables
+service_restart_sec: 2
+act_runner_env: {}               # extra env passed to the container (key: value)
+container_additional_volumes: [] # list of extra volume specs (e.g., "/cache:/cache:rw")
+container_additional_args: []    # list of extra args for container engine run
+manage_user_linger: true         # enable lingering for rootless podman user services
+manage_podman_user_socket: true  # start podman.socket for runner_user

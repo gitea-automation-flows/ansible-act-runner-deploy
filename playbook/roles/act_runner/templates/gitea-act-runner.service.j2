@@ -1,0 +1,61 @@
+[Unit]
+Description=Gitea Act Runner ({{ container_engine }}; rootless preferred)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User={{ runner_user }}
+Environment=CONFIG_FILE={{ data_dir }}/config.yaml
+Environment=GITEA_INSTANCE_URL={{ gitea_url }}
+Environment=GITEA_RUNNER_REGISTRATION_TOKEN={{ runner_token }}
+Environment=GITEA_RUNNER_NAME={{ runner_name | default(inventory_hostname) }}
+Environment=GITEA_RUNNER_LABELS={{ runner_labels | default('') }}
+{% for k, v in (act_runner_env | default({})).items() %}
+Environment={{ k }}={{ v }}
+{% endfor %}
+{% if container_engine == 'podman' %}
+Environment=DOCKER_HOST=unix:///run/user/{{ runner_uid }}/podman/podman.sock
+ExecStart=/usr/bin/podman run --rm \
+  --name gitea-act-runner \
+  -e CONFIG_FILE=${CONFIG_FILE} \
+  -e GITEA_INSTANCE_URL=${GITEA_INSTANCE_URL} \
+  -e GITEA_RUNNER_REGISTRATION_TOKEN=${GITEA_RUNNER_REGISTRATION_TOKEN} \
+  -e GITEA_RUNNER_NAME=${GITEA_RUNNER_NAME} \
+  -e GITEA_RUNNER_LABELS=${GITEA_RUNNER_LABELS} \
+  -e DOCKER_HOST=${DOCKER_HOST} \
+  -v {{ data_dir }}:/data \
+  -v {{ tls_cert_dir }}:/etc/ssl/certs:ro \
+  -v /run/user/{{ runner_uid }}/podman/podman.sock:/run/user/{{ runner_uid }}/podman/podman.sock \
+{% for vol in (container_additional_volumes | default([])) %}
+  -v {{ vol }} \
+{% endfor %}
+{% for arg in (container_additional_args | default([])) %}
+  {{ arg }} \
+{% endfor %}
+  {{ act_runner_image }}
+{% else %}
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+ExecStart=/usr/bin/docker run --rm \
+  --name gitea-act-runner \
+  -e CONFIG_FILE=${CONFIG_FILE} \
+  -e GITEA_INSTANCE_URL=${GITEA_INSTANCE_URL} \
+  -e GITEA_RUNNER_REGISTRATION_TOKEN=${GITEA_RUNNER_REGISTRATION_TOKEN} \
+  -e GITEA_RUNNER_NAME=${GITEA_RUNNER_NAME} \
+  -e GITEA_RUNNER_LABELS=${GITEA_RUNNER_LABELS} \
+  -e DOCKER_HOST=${DOCKER_HOST} \
+  -v {{ data_dir }}:/data \
+  -v {{ tls_cert_dir }}:/etc/ssl/certs:ro \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+{% for vol in (container_additional_volumes | default([])) %}
+  -v {{ vol }} \
+{% endfor %}
+{% for arg in (container_additional_args | default([])) %}
+  {{ arg }} \
+{% endfor %}
+  {{ act_runner_image }}
+{% endif %}
+Restart=always
+RestartSec={{ service_restart_sec }}s
+
+[Install]
+WantedBy=multi-user.target

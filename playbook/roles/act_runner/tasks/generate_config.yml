@@ -1,0 +1,35 @@
+---
+- name: "Config | Check for existing config.yaml"
+  ansible.builtin.stat:
+    path: "{{ data_dir }}/config.yaml"
+  register: config_stat
+
+- name: "Config | Generate using Podman"
+  ansible.builtin.shell: >-
+    podman run --rm -v {{ data_dir }}:/data -w /data {{ act_runner_image }}
+    act_runner generate-config > config.yaml
+  args:
+    executable: /bin/bash
+  become: true
+  become_user: "{{ runner_user }}"
+  when:
+    - not config_stat.stat.exists
+    - container_engine == 'podman'
+
+- name: "Config | Generate using Docker"
+  ansible.builtin.shell: >-
+    docker run --rm -v {{ data_dir }}:/data -w /data {{ act_runner_image }}
+    act_runner generate-config > config.yaml
+  args:
+    executable: /bin/bash
+  when:
+    - not config_stat.stat.exists
+    - container_engine == 'docker'
+
+- name: "Config | Ensure ownership"
+  ansible.builtin.file:
+    path: "{{ data_dir }}/config.yaml"
+    owner: "{{ runner_user }}"
+    group: "{{ runner_user }}"
+    mode: "0640"
+  when: config_stat.stat.exists or (container_engine in ['podman','docker'])
