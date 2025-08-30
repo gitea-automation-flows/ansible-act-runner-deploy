@@ -65,7 +65,9 @@
     name: docker
     state: started
     enabled: true
-  when: container_engine == 'docker'
+  when:
+    - container_engine == 'docker'
+    - not ansible_check_mode
 
 # Rootless Podman socket for job containers
 - name: "Engine | Enable linger for user (rootless Podman)"
@@ -73,6 +75,7 @@
   when:
     - container_engine == 'podman'
     - manage_user_linger | bool
+    - not ansible_check_mode
   changed_when: true
 
 - name: "Engine | Start user podman.socket"
@@ -88,3 +91,4 @@
   when:
     - container_engine == 'podman'
     - manage_podman_user_socket | bool
+    - not ansible_check_mode

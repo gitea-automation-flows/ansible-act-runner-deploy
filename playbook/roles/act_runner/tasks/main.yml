@@ -7,48 +7,154 @@
       - runner_user is not none
       - data_dir is not none
     fail_msg: "Missing one or more required variables: gitea_url, runner_token, runner_user, data_dir"
+  when: act_runner_state != 'absent'
 
 - name: "User | Ensure service account exists"
   ansible.builtin.user:
     name: "{{ runner_user }}"
     shell: /bin/bash
     create_home: true
+  when: act_runner_state != 'absent'
+
+- name: "Packages | Ensure ACL tools present (for become_user)"
+  block:
+    - name: "Packages | Install acl (Debian/Ubuntu)"
+      ansible.builtin.apt:
+        name: acl
+        state: present
+        update_cache: true
+      when:
+        - ansible_os_family == 'Debian'
+        - (ansible_facts.pkg_mgr | default('')) not in ['atomic_container']
+
+    - name: "Packages | Install acl (RedHat family)"
+      ansible.builtin.dnf:
+        name: acl
+        state: present
+        use_backend: "{{ 'dnf5' if (ansible_distribution == 'Fedora' and (ansible_distribution_major_version|int) >= 40) else omit }}"
+      when:
+        - ansible_os_family == 'RedHat'
+        - (ansible_facts.pkg_mgr | default('')) not in ['atomic_container']
+  when: not ansible_check_mode
 
 - name: "Facts | Lookup runner UID"
   ansible.builtin.command: getent passwd {{ runner_user }}
   register: runner_passwd
   changed_when: false
+  failed_when: false
+  check_mode: no
 
-- name: "Facts | Set runner_uid"
+- name: "Facts | Set runner_uid from getent"
   ansible.builtin.set_fact:
     runner_uid: "{{ runner_passwd.stdout.split(':')[2] | int }}"
+  when:
+    - runner_passwd is defined
+    - (runner_passwd.rc | default(1)) == 0
+
+- name: "Facts | Derive runner_home"
+  ansible.builtin.set_fact:
+    runner_home: "{{ runner_passwd.stdout.split(':')[5] }}"
+  when:
+    - runner_passwd is defined
+    - (runner_passwd.rc | default(1)) == 0
+
+- name: "Facts | Compute expanded_data_dir"
+  ansible.builtin.set_fact:
+    expanded_data_dir: "{{ (data_dir | regex_replace('^\\$HOME', (runner_home | default('/home/' + runner_user)))) | regex_replace('^~', (runner_home | default('/home/' + runner_user))) }}"
+  when: data_dir is defined
+
+- name: "Facts | Set runner_uid fallback"
+  ansible.builtin.set_fact:
+    runner_uid: "{{ ansible_user_uid | default(1000) }}"
+  when: runner_uid is not defined
+
+- name: "Dirs | Ensure data directory exists (check mode)"
+  ansible.builtin.file:
+    path: "{{ expanded_data_dir | default(data_dir) }}"
+    state: directory
+    mode: "0750"
+  when: ansible_check_mode
 
 - name: "Dirs | Ensure data directory exists"
   ansible.builtin.file:
-    path: "{{ data_dir }}"
+    path: "{{ expanded_data_dir | default(data_dir) }}"
     state: directory
     owner: "{{ runner_user }}"
     group: "{{ runner_user }}"
     mode: "0750"
+  when: not ansible_check_mode
 
 - name: "Engine | Determine and install container engine (prefer podman)"
   ansible.builtin.include_tasks: engine.yml
+  when: act_runner_state != 'absent'
 
 - name: "Config | Generate config.yaml if missing"
   ansible.builtin.include_tasks: generate_config.yml
+  when: act_runner_state != 'absent'
 
 - name: "Service | Deploy systemd unit for act-runner"
   ansible.builtin.template:
     src: gitea-act-runner.service.j2
     dest: /etc/systemd/system/gitea-act-runner.service
     mode: "0644"
+  when: act_runner_state != 'absent'
 
 - name: "Service | Reload systemd"
   ansible.builtin.command: systemctl daemon-reload
   changed_when: true
+  when: not ansible_check_mode
 
 - name: "Service | Enable and start act-runner"
   ansible.builtin.systemd:
     name: gitea-act-runner.service
     enabled: true
     state: started
+  when: not ansible_check_mode
+
+# Uninstall path
+- name: "Uninstall | Stop and disable service"
+  ansible.builtin.systemd:
+    name: gitea-act-runner.service
+    state: stopped
+    enabled: false
+  when: act_runner_state == 'absent'
+
+- name: "Uninstall | Remove systemd unit"
+  ansible.builtin.file:
+    path: /etc/systemd/system/gitea-act-runner.service
+    state: absent
+  when: act_runner_state == 'absent'
+
+- name: "Uninstall | Daemon-reload"
+  ansible.builtin.command: systemctl daemon-reload
+  changed_when: true
+  when: act_runner_state == 'absent'
+
+- name: "Uninstall | Stop user podman.socket if present"
+  ansible.builtin.systemd:
+    name: podman.socket
+    state: stopped
+    enabled: false
+    scope: user
+  become: true
+  become_user: "{{ runner_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ runner_uid | default(0) }}"
+  ignore_errors: true
+  when: act_runner_state == 'absent'
+
+- name: "Uninstall | Disable linger for user (if enabled)"
+  ansible.builtin.command: loginctl disable-linger {{ runner_user }}
+  changed_when: true
+  ignore_errors: true
+  when:
+    - act_runner_state == 'absent'
+    - manage_user_linger | bool
+
+- name: "Uninstall | Purge data directory"
+  ansible.builtin.file:
+    path: "{{ expanded_data_dir | default(data_dir) }}"
+    state: absent
+  when:
+    - act_runner_state == 'absent'
+    - act_runner_purge | bool

@@ -1,7 +1,12 @@
 ---
 # Group defaults for all hosts in group `runners`
-act_runner_image: gitea/act_runner:nightly
+# Fully-qualified to satisfy Podman without TTY short-name prompts
+act_runner_image: docker.io/gitea/act_runner:nightly
 engine_preference: podman
+
+# Silence Python interpreter discovery warnings
+ansible_python_interpreter: auto_silent
+ansible_remote_tmp: /tmp/.ansible/tmp
 
 # Service account and persistence
 runner_user: gitea

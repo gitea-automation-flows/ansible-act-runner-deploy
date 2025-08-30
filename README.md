@@ -39,6 +39,7 @@ Group-wide defaults live in `playbook/group_vars/runners.yml` (image, engine pre
 - Apply (sudo on targets): `ansible-playbook -i inventory.yml playbook/main/site.yml -K`
   - `-K` / `--ask-become-pass` prompts for the remote sudo password when privilege escalation is required.
   - If your SSH user differs, add `-u <remote_user>` or set `ansible_user` per host in the inventory.
+  - To uninstall/clean: `ansible-playbook -i inventory.yml playbook/main/site.yml -K -e act_runner_state=absent -e act_runner_purge=true`
 
 ## Verify
 - Service: `systemctl status gitea-act-runner`
@@ -59,5 +60,8 @@ Group-wide defaults live in `playbook/group_vars/runners.yml` (image, engine pre
 ## Troubleshooting
 - Socket errors: ensure `podman.socket` (user scope) or `docker` daemon is active.
 - TLS errors: verify the host trust store and network reachability to `gitea_url`.
+- Hanging on image pull or config generation:
+  - The role pre-pulls `{{ act_runner_image }}` when `act_runner_pull_image: true` (default). Adjust timeouts via `act_runner_pull_timeout` and `act_runner_config_timeout` in group_vars.
+  - If your inventory uses `data_dir: $HOME/...` or `~...`, the role expands it to the runner’s real home. Prefer absolute paths to avoid surprises.
 
 See `AGENTS.md` for contributor guidelines.

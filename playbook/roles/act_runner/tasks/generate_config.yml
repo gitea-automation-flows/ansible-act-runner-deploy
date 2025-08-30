@@ -4,27 +4,56 @@
     path: "{{ data_dir }}/config.yaml"
   register: config_stat
 
+- name: "Image | Check if act_runner image present (podman)"
+  ansible.builtin.command: podman image exists {{ act_runner_image }}
+  register: act_runner_image_exists
+  changed_when: false
+  failed_when: false
+  become: true
+  become_user: "{{ runner_user }}"
+  when:
+    - container_engine == 'podman'
+    - act_runner_pull_image | bool
+
+- name: "Image | Pull act_runner image (podman)"
+  ansible.builtin.command: podman pull {{ act_runner_image }}
+  async: "{{ act_runner_pull_timeout }}"
+  poll: 10
+  register: act_runner_pull_result
+  become: true
+  become_user: "{{ runner_user }}"
+  when:
+    - container_engine == 'podman'
+    - act_runner_pull_image | bool
+    - act_runner_image_exists.rc is defined and act_runner_image_exists.rc != 0
+
 - name: "Config | Generate using Podman"
   ansible.builtin.shell: >-
-    podman run --rm -v {{ data_dir }}:/data -w /data {{ act_runner_image }}
+    podman run --rm -v {{ (expanded_data_dir | default(data_dir)) }}:/data -w /data {{ act_runner_image }}
     act_runner generate-config > config.yaml
   args:
     executable: /bin/bash
   become: true
   become_user: "{{ runner_user }}"
+  async: "{{ act_runner_config_timeout }}"
+  poll: 5
   when:
     - not config_stat.stat.exists
     - container_engine == 'podman'
+    - not ansible_check_mode
 
 - name: "Config | Generate using Docker"
   ansible.builtin.shell: >-
-    docker run --rm -v {{ data_dir }}:/data -w /data {{ act_runner_image }}
+    docker run --rm -v {{ (expanded_data_dir | default(data_dir)) }}:/data -w /data {{ act_runner_image }}
     act_runner generate-config > config.yaml
   args:
     executable: /bin/bash
+  async: "{{ act_runner_config_timeout }}"
+  poll: 5
   when:
     - not config_stat.stat.exists
     - container_engine == 'docker'
+    - not ansible_check_mode
 
 - name: "Config | Ensure ownership"
   ansible.builtin.file:
@@ -32,4 +61,6 @@
     owner: "{{ runner_user }}"
     group: "{{ runner_user }}"
     mode: "0640"
-  when: config_stat.stat.exists or (container_engine in ['podman','docker'])
+  when:
+    - not ansible_check_mode
+    - config_stat.stat.exists or (container_engine in ['podman','docker'])

@@ -1,6 +1,12 @@
 ---
 # Defaults for act_runner role
-act_runner_image: "gitea/act_runner:nightly"
+# Use fully-qualified image name to avoid Podman short-name resolution prompts
+act_runner_image: "docker.io/gitea/act_runner:nightly"
+act_runner_state: present           # present|absent
+act_runner_purge: false            # when removing, also delete data_dir
+act_runner_pull_image: true        # pre-pull runner image before use
+act_runner_pull_timeout: 1200      # seconds to allow image pull
+act_runner_config_timeout: 300     # seconds to allow generate-config
 runner_user: "gitea"
 runner_name: "{{ inventory_hostname }}"
 runner_labels: "workstation,gitea"
