@@ -28,18 +28,20 @@
       changed_when: false
       failed_when: false
 
-    - name: Facts | Compute runner paths
-      ansible.builtin.shell: |
-        getent passwd {{ runner_user }} | awk -F: '{print $6}'
+    - name: Facts | Lookup runner home
+      ansible.builtin.shell: "getent passwd {{ runner_user }} | awk -F: '{print $6}'"
       register: runner_home_cmd
       changed_when: false
       failed_when: runner_home_cmd.rc != 0
 
-    - name: Set facts from paths
+    - name: Facts | Set runner_home_path
       ansible.builtin.set_fact:
-        runner_home: "{{ runner_home_cmd.stdout.strip() }}"
-        expanded_data_dir: "{{ (data_dir | regex_replace('^\\$HOME', runner_home)) | regex_replace('^~', runner_home) }}"
-        runner_certs_dir: "{{ runner_home }}/.local/share/ca-certificates/certs"
+        runner_home_path: "{{ (runner_home_cmd.stdout | default('') | trim) if (runner_home_cmd is defined) else '' }}"
+
+    - name: Facts | Compute expanded paths
+      ansible.builtin.set_fact:
+        expanded_data_dir: "{{ (data_dir | regex_replace('^\\$HOME', runner_home_path)) | regex_replace('^~', runner_home_path) }}"
+        runner_certs_dir: "{{ runner_home_path + '/.local/share/ca-certificates/certs' }}"
 
     - name: Podman | ps -a (runner user)
       ansible.builtin.command: podman ps -a --filter name=gitea-act-runner --no-trunc
@@ -57,12 +59,13 @@
       changed_when: false
       failed_when: false
 
-    - name: Podman | config and certs visibility test
+    - name: Podman | config and certs visibility test (with SELinux relabel if needed)
       ansible.builtin.command: >-
-        podman run --rm -v {{ expanded_data_dir }}:/data
-        -v {{ runner_certs_dir }}:/etc/ssl/certs:ro
+        podman run --rm
+        -v {{ expanded_data_dir }}:/data{{ (':Z' if (ansible_selinux is defined and ansible_selinux.status == 'enabled') else '') }}
+        -v {{ runner_certs_dir }}:/etc/ssl/certs:ro{{ (',Z' if (ansible_selinux is defined and ansible_selinux.status == 'enabled') else '') }}
         --entrypoint /bin/sh docker.io/gitea/act_runner:nightly -lc
-        'set -e; ls -l /data/config.yaml; head -1 /etc/ssl/certs/ca-certificates.crt'
+        'set -e; id; ls -l /data/config.yaml; head -1 /etc/ssl/certs/ca-certificates.crt'
       become: true
       become_user: "{{ runner_user }}"
       register: mount_test
@@ -78,4 +81,3 @@
           ps: "{{ ps_out.stdout | default('') }}"
           logs: "{{ logs_out.stdout | default('') }}"
           mount_test: "{{ mount_test.stdout | default('') }}\nERR: {{ mount_test.stderr | default('') }}"
-
