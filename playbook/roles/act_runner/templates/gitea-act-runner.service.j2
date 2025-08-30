@@ -5,7 +5,9 @@ After=network-online.target
 
 [Service]
 User={{ runner_user }}
-Environment=CONFIG_FILE={{ data_dir }}/config.yaml
+{% set selinux_flag = ':Z' if (ansible_selinux is defined and ansible_selinux.status is defined and ansible_selinux.status == 'enabled') else '' %}
+# Always point the container to its internal mount path
+Environment=CONFIG_FILE=/data/config.yaml
 Environment=GITEA_INSTANCE_URL={{ gitea_url }}
 Environment=GITEA_RUNNER_REGISTRATION_TOKEN={{ runner_token }}
 Environment=GITEA_RUNNER_NAME={{ runner_name | default(inventory_hostname) }}
@@ -23,7 +25,7 @@ ExecStart=/usr/bin/podman run --rm \
   -e GITEA_RUNNER_NAME=${GITEA_RUNNER_NAME} \
   -e GITEA_RUNNER_LABELS=${GITEA_RUNNER_LABELS} \
   -e DOCKER_HOST=${DOCKER_HOST} \
-  -v {{ data_dir }}:/data \
+  -v {{ (expanded_data_dir | default(data_dir)) }}:/data{{ selinux_flag }} \
   -v {{ tls_cert_dir }}:/etc/ssl/certs:ro \
   -v /run/user/{{ runner_uid }}/podman/podman.sock:/run/user/{{ runner_uid }}/podman/podman.sock \
 {% for vol in (container_additional_volumes | default([])) %}
@@ -43,7 +45,7 @@ ExecStart=/usr/bin/docker run --rm \
   -e GITEA_RUNNER_NAME=${GITEA_RUNNER_NAME} \
   -e GITEA_RUNNER_LABELS=${GITEA_RUNNER_LABELS} \
   -e DOCKER_HOST=${DOCKER_HOST} \
-  -v {{ data_dir }}:/data \
+  -v {{ (expanded_data_dir | default(data_dir)) }}:/data{{ selinux_flag }} \
   -v {{ tls_cert_dir }}:/etc/ssl/certs:ro \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
 {% for vol in (container_additional_volumes | default([])) %}

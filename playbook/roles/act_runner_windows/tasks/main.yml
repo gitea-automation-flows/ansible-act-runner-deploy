@@ -1,0 +1,42 @@
+---
+- name: "Windows | Preflight docker present"
+  win_command: docker version --format '{{'"'"'{{.Server.Version}}'"'"'}}'
+  register: win_docker_version
+  changed_when: false
+
+- name: "Windows | Registry reachability"
+  win_uri:
+    url: https://registry-1.docker.io/v2/
+    method: GET
+    return_content: no
+    status_code: [200, 301, 302, 401]
+    validate_certs: yes
+    timeout: 20
+
+- name: "Windows | Ensure data directory exists"
+  win_file:
+    path: "{{ windows_data_dir }}"
+    state: directory
+
+- name: "Windows | Image present?"
+  win_command: docker image inspect {{ act_runner_image }}
+  register: win_img_inspect
+  changed_when: false
+  failed_when: false
+
+- name: "Windows | Pull image"
+  win_command: docker pull {{ act_runner_image }}
+  async: "{{ act_runner_pull_timeout }}"
+  poll: 10
+  when: win_img_inspect.rc != 0
+
+- name: "Windows | Generate config.yaml"
+  win_command: >-
+    docker run --rm -v {{ windows_data_dir }}:/data -w /data --entrypoint /bin/sh
+    {{ act_runner_image }} -lc "act_runner generate-config > /data/config.yaml"
+  async: "{{ act_runner_config_timeout }}"
+  poll: 5
+
+- name: "Windows | Note"
+  debug:
+    msg: "Config generated at {{ windows_data_dir }}\\config.yaml. Service management on Windows is not automated yet."

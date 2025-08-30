@@ -7,6 +7,8 @@ act_runner_purge: false            # when removing, also delete data_dir
 act_runner_pull_image: true        # pre-pull runner image before use
 act_runner_pull_timeout: 1200      # seconds to allow image pull
 act_runner_config_timeout: 300     # seconds to allow generate-config
+selinux_vol_flag: ""               # default; set_fact may override to ':Z'
+expanded_data_dir: "{{ data_dir }}" # default to data_dir; set_fact may override
 runner_user: "gitea"
 runner_name: "{{ inventory_hostname }}"
 runner_labels: "workstation,gitea"

@@ -1,8 +1,39 @@
 ---
 - name: "Config | Check for existing config.yaml"
   ansible.builtin.stat:
-    path: "{{ data_dir }}/config.yaml"
+    path: "{{ (expanded_data_dir | default(data_dir)) }}/config.yaml"
   register: config_stat
+
+- name: "Preflight | Check registry reachability"
+  ansible.builtin.uri:
+    url: https://registry-1.docker.io/v2/
+    method: GET
+    return_content: false
+    status_code: [200, 301, 302, 401]
+    validate_certs: true
+    timeout: 20
+  register: registry_check
+  changed_when: false
+  failed_when: registry_check is failed
+  when: not ansible_check_mode
+
+- name: "Preflight | Validate container engine works (podman)"
+  ansible.builtin.command: podman info --format json
+  register: podman_info
+  changed_when: false
+  become: true
+  become_user: "{{ runner_user }}"
+  when:
+    - not ansible_check_mode
+    - container_engine == 'podman'
+
+- name: "Preflight | Validate container engine works (docker)"
+  ansible.builtin.command: docker info
+  register: docker_info
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - container_engine == 'docker'
 
 - name: "Image | Check if act_runner image present (podman)"
   ansible.builtin.command: podman image exists {{ act_runner_image }}
@@ -29,8 +60,9 @@
 
 - name: "Config | Generate using Podman"
   ansible.builtin.shell: >-
-    podman run --rm -v {{ (expanded_data_dir | default(data_dir)) }}:/data -w /data {{ act_runner_image }}
-    act_runner generate-config > config.yaml
+    podman run --rm -v {{ (expanded_data_dir | default(data_dir)) }}:/data{{ selinux_vol_flag }} -w /data \
+    --entrypoint /bin/sh {{ act_runner_image }} -lc \
+    'act_runner generate-config > /data/config.yaml'
   args:
     executable: /bin/bash
   become: true
@@ -44,8 +76,9 @@
 
 - name: "Config | Generate using Docker"
   ansible.builtin.shell: >-
-    docker run --rm -v {{ (expanded_data_dir | default(data_dir)) }}:/data -w /data {{ act_runner_image }}
-    act_runner generate-config > config.yaml
+    docker run --rm -v {{ (expanded_data_dir | default(data_dir)) }}:/data{{ selinux_vol_flag }} -w /data \
+    --entrypoint /bin/sh {{ act_runner_image }} -lc \
+    'act_runner generate-config > /data/config.yaml'
   args:
     executable: /bin/bash
   async: "{{ act_runner_config_timeout }}"
@@ -57,10 +90,14 @@
 
 - name: "Config | Ensure ownership"
   ansible.builtin.file:
-    path: "{{ data_dir }}/config.yaml"
+    path: "{{ (expanded_data_dir | default(data_dir)) }}/config.yaml"
     owner: "{{ runner_user }}"
     group: "{{ runner_user }}"
     mode: "0640"
   when:
     - not ansible_check_mode
     - config_stat.stat.exists or (container_engine in ['podman','docker'])
+- name: "Preflight | Determine SELinux volume flag"
+  ansible.builtin.set_fact:
+    selinux_vol_flag: "{{ ':Z' if (ansible_selinux is defined and ansible_selinux.status is defined and ansible_selinux.status == 'enabled') else '' }}"
+  changed_when: false

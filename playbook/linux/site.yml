@@ -1,0 +1,11 @@
+---
+# Linux-only entrypoint playbook (role: act_runner)
+- name: Provision Gitea Act Runner (Linux)
+  hosts: runners
+  become: true
+  vars:
+    act_runner_image: "docker.io/gitea/act_runner:nightly"
+  roles:
+    - role: act_runner
+      when: ansible_os_family != 'Windows'
+
