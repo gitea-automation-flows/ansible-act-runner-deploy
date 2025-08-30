@@ -19,6 +19,7 @@ engine_preference: "podman"  # prefer podman; fallback to docker when not availa
 
 # TLS trust from host
 tls_cert_dir: "/etc/ssl/certs"
+tls_selinux_flag: ""            # set to ':Z' on enforcing hosts if reading host trust store is denied
 
 # Optional tunables
 service_restart_sec: 2

@@ -1,0 +1,81 @@
+---
+# Diagnostics playbook to collect runner service state and container debug
+- name: Diagnose act-runner on targets
+  hosts: runners
+  gather_facts: true
+  tasks:
+    - name: Print basics
+      ansible.builtin.debug:
+        msg: >-
+          host={{ inventory_hostname }} os_family={{ ansible_os_family }}
+          selinux={{ (ansible_selinux.status | default('n/a')) if (ansible_selinux is defined) else 'n/a' }}
+
+    - name: Systemd | cat unit
+      ansible.builtin.command: systemctl cat gitea-act-runner
+      register: unit_cat
+      changed_when: false
+      failed_when: false
+
+    - name: Systemd | status
+      ansible.builtin.command: systemctl status gitea-act-runner -l --no-pager
+      register: unit_status
+      changed_when: false
+      failed_when: false
+
+    - name: Journal | last 200 lines
+      ansible.builtin.command: journalctl -u gitea-act-runner -n 200 --no-pager
+      register: unit_journal
+      changed_when: false
+      failed_when: false
+
+    - name: Facts | Compute runner paths
+      ansible.builtin.shell: |
+        getent passwd {{ runner_user }} | awk -F: '{print $6}'
+      register: runner_home_cmd
+      changed_when: false
+      failed_when: runner_home_cmd.rc != 0
+
+    - name: Set facts from paths
+      ansible.builtin.set_fact:
+        runner_home: "{{ runner_home_cmd.stdout.strip() }}"
+        expanded_data_dir: "{{ (data_dir | regex_replace('^\\$HOME', runner_home)) | regex_replace('^~', runner_home) }}"
+        runner_certs_dir: "{{ runner_home }}/.local/share/ca-certificates/certs"
+
+    - name: Podman | ps -a (runner user)
+      ansible.builtin.command: podman ps -a --filter name=gitea-act-runner --no-trunc
+      become: true
+      become_user: "{{ runner_user }}"
+      register: ps_out
+      changed_when: false
+      failed_when: false
+
+    - name: Podman | last logs (runner user)
+      ansible.builtin.command: podman logs gitea-act-runner
+      become: true
+      become_user: "{{ runner_user }}"
+      register: logs_out
+      changed_when: false
+      failed_when: false
+
+    - name: Podman | config and certs visibility test
+      ansible.builtin.command: >-
+        podman run --rm -v {{ expanded_data_dir }}:/data
+        -v {{ runner_certs_dir }}:/etc/ssl/certs:ro
+        --entrypoint /bin/sh docker.io/gitea/act_runner:nightly -lc
+        'set -e; ls -l /data/config.yaml; head -1 /etc/ssl/certs/ca-certificates.crt'
+      become: true
+      become_user: "{{ runner_user }}"
+      register: mount_test
+      changed_when: false
+      failed_when: false
+
+    - name: Summarize
+      ansible.builtin.debug:
+        msg:
+          unit_cat: "{{ unit_cat.stdout | default('') }}"
+          unit_status: "{{ unit_status.stdout | default('') }}"
+          unit_journal: "{{ unit_journal.stdout | default('') }}"
+          ps: "{{ ps_out.stdout | default('') }}"
+          logs: "{{ logs_out.stdout | default('') }}"
+          mount_test: "{{ mount_test.stdout | default('') }}\nERR: {{ mount_test.stderr | default('') }}"
+

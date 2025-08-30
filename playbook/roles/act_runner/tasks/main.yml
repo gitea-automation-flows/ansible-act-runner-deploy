@@ -63,6 +63,22 @@
     expanded_data_dir: "{{ (data_dir | regex_replace('^\\$HOME', (runner_home | default('/home/' + runner_user)))) | regex_replace('^~', (runner_home | default('/home/' + runner_user))) }}"
   when: data_dir is defined
 
+- name: "Facts | Compute runner TLS directories"
+  ansible.builtin.set_fact:
+    runner_tls_root: "{{ (runner_home | default('/home/' + runner_user)) + '/.local/share/ca-certificates' }}"
+    runner_certs_dir: "{{ (runner_home | default('/home/' + runner_user)) + '/.local/share/ca-certificates/certs' }}"
+  when: act_runner_state != 'absent'
+
+- name: "TLS | Auto-enable SELinux relabel for certs mount"
+  ansible.builtin.set_fact:
+    tls_selinux_flag: ":Z"
+  when:
+    - act_runner_state != 'absent'
+    - ansible_selinux is defined
+    - ansible_selinux.status is defined
+    - ansible_selinux.status == 'enabled'
+    - (tls_selinux_flag | default('')) == ''
+
 - name: "Facts | Set runner_uid fallback"
   ansible.builtin.set_fact:
     runner_uid: "{{ ansible_user_uid | default(1000) }}"
@@ -91,6 +107,124 @@
 - name: "Config | Generate config.yaml if missing"
   ansible.builtin.include_tasks: generate_config.yml
   when: act_runner_state != 'absent'
+
+- name: "TLS | Ensure runner trust dirs exist"
+  ansible.builtin.file:
+    path: "{{ runner_certs_dir }}"
+    state: directory
+    owner: "{{ runner_user }}"
+    group: "{{ runner_user }}"
+    mode: "0755"
+  when:
+    - act_runner_state != 'absent'
+    - not ansible_check_mode
+
+- name: "TLS | Copy Debian ca-certificates.crt (as both bundle and ca-certificates)"
+  vars:
+    src_path: "/etc/ssl/certs/ca-certificates.crt"
+  block:
+    - ansible.builtin.stat:
+        path: "{{ src_path }}"
+      register: deb_bundle
+    - ansible.builtin.copy:
+        remote_src: true
+        follow: true
+        src: "{{ src_path }}"
+        dest: "{{ runner_certs_dir }}/ca-certificates.crt"
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+      when: deb_bundle.stat.exists | default(false)
+    - ansible.builtin.copy:
+        remote_src: true
+        follow: true
+        src: "{{ src_path }}"
+        dest: "{{ runner_certs_dir }}/ca-bundle.crt"
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+      when: deb_bundle.stat.exists | default(false)
+  when:
+    - act_runner_state != 'absent'
+    - not ansible_check_mode
+
+- name: "TLS | Copy RHEL tls-ca-bundle.pem (as ca-certificates.crt and ca-bundle.crt)"
+  vars:
+    src_path: "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"
+  block:
+    - ansible.builtin.stat:
+        path: "{{ src_path }}"
+      register: rhel_pem
+    - ansible.builtin.copy:
+        remote_src: true
+        follow: true
+        src: "{{ src_path }}"
+        dest: "{{ runner_certs_dir }}/ca-certificates.crt"
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+      when: rhel_pem.stat.exists | default(false)
+    - ansible.builtin.copy:
+        remote_src: true
+        follow: true
+        src: "{{ src_path }}"
+        dest: "{{ runner_certs_dir }}/ca-bundle.crt"
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+      when: rhel_pem.stat.exists | default(false)
+  when:
+    - act_runner_state != 'absent'
+    - not ansible_check_mode
+
+- name: "TLS | Copy RHEL ca-bundle.trust.crt if present"
+  vars:
+    src_path: "/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt"
+  block:
+    - ansible.builtin.stat:
+        path: "{{ src_path }}"
+      register: rhel_trust
+    - ansible.builtin.copy:
+        remote_src: true
+        follow: true
+        src: "{{ src_path }}"
+        dest: "{{ runner_certs_dir }}/ca-bundle.trust.crt"
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+      when: rhel_trust.stat.exists | default(false)
+  when:
+    - act_runner_state != 'absent'
+    - not ansible_check_mode
+
+- name: "TLS | Copy Alpine cert.pem (and duplicate to ca-certificates.crt) if present"
+  vars:
+    src_path: "/etc/ssl/cert.pem"
+  block:
+    - ansible.builtin.stat:
+        path: "{{ src_path }}"
+      register: alpine_cert
+    - ansible.builtin.copy:
+        remote_src: true
+        follow: true
+        src: "{{ src_path }}"
+        dest: "{{ runner_certs_dir }}/cert.pem"
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+      when: alpine_cert.stat.exists | default(false)
+    - ansible.builtin.copy:
+        remote_src: true
+        follow: true
+        src: "{{ src_path }}"
+        dest: "{{ runner_certs_dir }}/ca-certificates.crt"
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+      when: alpine_cert.stat.exists | default(false)
+  when:
+    - act_runner_state != 'absent'
+    - not ansible_check_mode
 
 - name: "Service | Deploy systemd unit for act-runner"
   ansible.builtin.template:

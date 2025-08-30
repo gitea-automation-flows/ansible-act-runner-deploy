@@ -9,7 +9,15 @@ This repository now provides a fully automatic Ansible playbook and role that in
 - Deploys a systemd service that survives reboot.
 - Mounts the host trust store `/etc/ssl/certs` into the container for TLS trust.
 - Exposes the host container socket to the runner so it can start job containers.
-  - On SELinux systems, the data directory bind mount is labeled automatically (`:Z`) to allow writes from the container; system trust store is mounted read-only and is not relabeled.
+- On SELinux systems, the data directory bind mount is labeled automatically (`:Z`) to allow writes from the container.
+- Trust store is copied into the runner’s home under `~svc-gitea/.local/share/ca-certificates/certs` and the entire directory is mounted read-only into the container at `/etc/ssl/certs`:
+  - Copies actual files (not symlinks). Sources detected per distro:
+    - Debian/Ubuntu: `/etc/ssl/certs/ca-certificates.crt` → copies as `ca-certificates.crt` and `ca-bundle.crt`.
+    - RHEL/Fedora: `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` → copies as `ca-certificates.crt` and `ca-bundle.crt`.
+      Optional: `/etc/pki/ca-trust/extracted/openssl/ca-bundle.trust.crt` → copies as `ca-bundle.trust.crt`.
+    - Alpine: `/etc/ssl/cert.pem` → copies as `cert.pem` and `ca-certificates.crt`.
+- Set `tls_selinux_flag: ":Z"` if SELinux denies reads from the copied trust store.
+  - On SELinux enforcing hosts, the role now auto-applies relabeling on the certs mount (",Z"). You can still override via `tls_selinux_flag`.
 
 ## Prerequisites
 - Control machine: Ansible 2.12+.
@@ -66,6 +74,7 @@ Group-wide defaults live in `playbook/group_vars/runners.yml` (image, engine pre
 - `act_runner_pull_timeout`: seconds allowed for image pull (default: 1200).
 - `act_runner_config_timeout`: seconds allowed for generate-config (default: 300).
 - `selinux_vol_flag`: defaults to `""`. Set to `":Z"` to force SELinux relabel on data-dir bind mounts even if detection is unavailable.
+- `tls_selinux_flag`: defaults to `""`. Set to `":Z"` to relabel the trust store mount when SELinux denies read access.
 
 ## Troubleshooting
 - Socket errors: ensure `podman.socket` (user scope) or `docker` daemon is active.
