@@ -53,6 +53,15 @@ Group-wide defaults live in `playbook/group_vars/runners.yml` (image, engine pre
   - If your SSH user differs, add `-u <remote_user>` or set `ansible_user` per host in the inventory.
   - To uninstall/clean: `ansible-playbook -i inventory.yml playbook/main/site.yml -K -e act_runner_state=absent -e act_runner_purge=true`
 
+### Preflight Checks
+- The role verifies the Docker-compatible API for rootless Podman before starting the runner:
+  - Active user unit: `systemctl --user is-active podman.socket` (run for the runner user with `XDG_RUNTIME_DIR=/run/user/<uid>`).
+  - Socket presence: `/run/user/<uid>/podman/podman.sock` must exist.
+  - Best‑effort probe: runs a short‑lived container (`{{ act_runner_preflight_api_image }}`) and curls `/_ping` via `/var/run/docker.sock` mapped to the user socket. This probe is informational and does not block if the above two checks pass.
+- If preflight fails, fix the user session first:
+  - `loginctl enable-linger svc-gitea`
+  - `sudo -u svc-gitea XDG_RUNTIME_DIR=/run/user/$(id -u svc-gitea) systemctl --user enable --now podman.socket`
+
 ## Verify
 - Service: `systemctl status gitea-act-runner`
 - Logs: `journalctl -u gitea-act-runner -f`
@@ -85,6 +94,10 @@ Group-wide defaults live in `playbook/group_vars/runners.yml` (image, engine pre
   - Adjust timeouts via `act_runner_pull_timeout` (pull) and `act_runner_config_timeout` (generate-config).
   - Prefer absolute `data_dir` paths. If using `$HOME`/`~`, the role expands to the runner’s home.
 - ACL/tempfile warnings when becoming user: `ansible_remote_tmp` is set to `/tmp/.ansible/tmp`. Installing `acl` is attempted where supported but skipped on immutable distros.
+- Rootless Podman API (Silverblue/SELinux):
+  - The service binds the user’s `podman.sock` to `/var/run/docker.sock` inside the container and sets `DOCKER_HOST=unix:///var/run/docker.sock`.
+  - Ensure lingering and the user socket are running (see Preflight above).
+  - On SELinux enforcing hosts, the socket mount is relabeled (`,Z`).
 
 ### SELinux bind-mount labeling
 - Automatic: On enforcing hosts the role sets the volume flag to `:Z` so the container can write to the data dir.
@@ -96,6 +109,14 @@ Group-wide defaults live in `playbook/group_vars/runners.yml` (image, engine pre
   selinux_vol_flag: ":Z"
   ``
   Use this if facts collection is limited or SELinux detection fails but you know labeling is required.
+
+### Diagnostics
+- A ready-made diagnostics playbook collects unit details and validates mounts/API quickly:
+  - Run: `ansible-playbook -i inventory.yml playbook/diag/site.yml -K`
+  - Outputs:
+    - systemd unit (`systemctl cat`) and status
+    - last 200 journal lines for the service
+    - one-shot container test that verifies `/data/config.yaml` and `/etc/ssl/certs/ca-certificates.crt`
 
 ### Windows Support (Preflight)
 - Verifies `docker` is installed (`docker version`) and Docker Hub is reachable.

@@ -16,7 +16,13 @@ Environment=GITEA_RUNNER_LABELS={{ runner_labels | default('') }}
 Environment={{ k }}={{ v }}
 {% endfor %}
 {% if container_engine == 'podman' %}
-Environment=DOCKER_HOST=unix:///run/user/{{ runner_uid }}/podman/podman.sock
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+# Mount semantics (SELinux):
+# - Data dir uses a single flag: ':Z' when SELinux is enforcing (via selinux_flag).
+# - Certs dir is read-only plus optional label — two flags must be comma-separated ':ro,Z'.
+#   We render this by appending ',Z' only when tls_selinux_flag is ':Z'.
+# - Podman socket uses a single flag: ':Z' when SELinux is enforcing; mapped to
+#   '/var/run/docker.sock' inside the container to satisfy tools expecting that path.
 ExecStart=/usr/bin/podman run --rm \
   --name gitea-act-runner \
   -e CONFIG_FILE=${CONFIG_FILE} \
@@ -27,7 +33,7 @@ ExecStart=/usr/bin/podman run --rm \
   -e DOCKER_HOST=${DOCKER_HOST} \
   -v {{ (expanded_data_dir | default(data_dir)) }}:/data{{ selinux_flag }} \
   -v {{ runner_certs_dir }}:/etc/ssl/certs:ro{{ tls_selinux_flag | regex_replace('^:', ',') }} \
-  -v /run/user/{{ runner_uid }}/podman/podman.sock:/run/user/{{ runner_uid }}/podman/podman.sock \
+  -v /run/user/{{ runner_uid }}/podman/podman.sock:/var/run/docker.sock{{ selinux_flag }} \
 {% for vol in (container_additional_volumes | default([])) %}
   -v {{ vol }} \
 {% endfor %}
@@ -37,6 +43,10 @@ ExecStart=/usr/bin/podman run --rm \
   {{ act_runner_image }}
 {% else %}
 Environment=DOCKER_HOST=unix:///var/run/docker.sock
+# Mount semantics (Docker engine case):
+# - Data dir uses ':Z' on enforcing SELinux (selinux_flag).
+# - Certs dir remains read-only with optional label ':ro,Z'.
+# - Docker socket is mounted read-only from the host; no extra labels required here.
 ExecStart=/usr/bin/docker run --rm \
   --name gitea-act-runner \
   -e CONFIG_FILE=${CONFIG_FILE} \

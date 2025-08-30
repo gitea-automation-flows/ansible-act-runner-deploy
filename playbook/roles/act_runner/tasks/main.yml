@@ -108,6 +108,57 @@
   ansible.builtin.include_tasks: generate_config.yml
   when: act_runner_state != 'absent'
 
+# Preflight: verify the container can reach the Docker-compatible API socket when using rootless Podman.
+- name: "Preflight | Verify container can reach API socket (podman)"
+  ansible.builtin.command: >-
+    podman run --rm
+    -v /run/user/{{ runner_uid }}/podman/podman.sock:/var/run/docker.sock{{ selinux_vol_flag }}
+    {{ act_runner_preflight_api_image }}
+    curl -fsS --unix-socket /var/run/docker.sock http://localhost/_ping
+  become: true
+  become_user: "{{ runner_user }}"
+  register: preflight_api
+  changed_when: false
+  ignore_errors: true
+  when:
+    - act_runner_state != 'absent'
+    - container_engine == 'podman'
+    - not ansible_check_mode
+
+- name: "Preflight | Check user podman.socket active"
+  ansible.builtin.command: systemctl --user is-active podman.socket
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ runner_uid }}"
+  become: true
+  become_user: "{{ runner_user }}"
+  register: preflight_user_socket
+  changed_when: false
+  failed_when: false
+  when:
+    - act_runner_state != 'absent'
+    - container_engine == 'podman'
+    - not ansible_check_mode
+
+- name: "Preflight | Stat user podman.sock"
+  ansible.builtin.stat:
+    path: "/run/user/{{ runner_uid }}/podman/podman.sock"
+  register: preflight_sock_stat
+  when:
+    - act_runner_state != 'absent'
+    - container_engine == 'podman'
+    - not ansible_check_mode
+
+- name: "Preflight | Fail if API socket unreachable"
+  ansible.builtin.fail:
+    msg: >-
+      Podman API preflight failed. Ensure lingering is enabled and the
+      user podman.socket is active. stderr={{ preflight_api.stderr | default('') }}
+  when:
+    - act_runner_state != 'absent'
+    - container_engine == 'podman'
+    - not ansible_check_mode
+    - (preflight_user_socket.rc is not defined) or (preflight_user_socket.rc != 0) or (not preflight_sock_stat.stat.exists | default(false))
+
 - name: "TLS | Ensure runner trust dirs exist"
   ansible.builtin.file:
     path: "{{ runner_certs_dir }}"

@@ -9,6 +9,7 @@ act_runner_pull_timeout: 1200      # seconds to allow image pull
 act_runner_config_timeout: 300     # seconds to allow generate-config
 selinux_vol_flag: ""               # default; set_fact may override to ':Z'
 expanded_data_dir: "{{ data_dir }}" # default to data_dir; set_fact may override
+act_runner_preflight_api_image: "docker.io/curlimages/curl:8.8.0"  # used to probe API socket via /var/run/docker.sock
 runner_user: "gitea"
 runner_name: "{{ inventory_hostname }}"
 runner_labels: "workstation,gitea"
