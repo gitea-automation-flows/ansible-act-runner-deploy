@@ -29,3 +29,4 @@ container_additional_volumes: [] # list of extra volume specs (e.g., "/cache:/ca
 container_additional_args: []    # list of extra args for container engine run
 manage_user_linger: true         # enable lingering for rootless podman user services
 manage_podman_user_socket: true  # start podman.socket for runner_user
+act_runner_verify_xdg: true      # verify XDG_RUNTIME_DIR resolves for runner

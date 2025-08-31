@@ -1,19 +1,68 @@
 [Unit]
-Description=Gitea Act Runner Service (Podman dind rootless)
-After=network-online.target
+# Deprecated: prefer the role template at
+# playbook/roles/act_runner/templates/gitea-act-runner.service.j2
+# This copy mirrors the role’s behavior to avoid confusion.
+Description=Gitea Act Runner ({{ container_engine }}; rootless preferred)
 Wants=network-online.target
+After=network-online.target
 
 [Service]
-# Running as the current non-root user (modify if needed)
-User={{ ansible_user_id }}
-# Note: Customize the command options as required for your runner
+User={{ runner_user }}
+{% set selinux_flag = ':Z' if (ansible_selinux is defined and ansible_selinux.status is defined and ansible_selinux.status == 'enabled') else '' %}
+Environment=CONFIG_FILE=/data/config.yaml
+Environment=GITEA_INSTANCE_URL={{ gitea_url }}
+Environment=GITEA_RUNNER_REGISTRATION_TOKEN={{ runner_token }}
+Environment=GITEA_RUNNER_NAME={{ runner_name | default(inventory_hostname) }}
+Environment=GITEA_RUNNER_LABELS={{ runner_labels | default('') }}
+{% for k, v in (act_runner_env | default({})).items() %}
+Environment={{ k }}={{ v }}
+{% endfor %}
+{% if container_engine == 'podman' %}
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
 ExecStart=/usr/bin/podman run --rm \
   --name gitea-act-runner \
-  --env GITEA_RUNNER_TOKEN={{ gitea_runner_token }} \
-  --env GITEA_URL={{ gitea_url }} \
-  --volume /var/run/podman/podman.sock:/var/run/docker.sock:ro \
-  {{ podman_image_name }}
+  --userns=keep-id \
+  --group-add keep-groups \
+  --security-opt label=disable \
+  -e CONFIG_FILE=${CONFIG_FILE} \
+  -e GITEA_INSTANCE_URL=${GITEA_INSTANCE_URL} \
+  -e GITEA_RUNNER_REGISTRATION_TOKEN=${GITEA_RUNNER_REGISTRATION_TOKEN} \
+  -e GITEA_RUNNER_NAME=${GITEA_RUNNER_NAME} \
+  -e GITEA_RUNNER_LABELS=${GITEA_RUNNER_LABELS} \
+  -e DOCKER_HOST=${DOCKER_HOST} \
+  -v {{ (expanded_data_dir | default(data_dir)) }}:/data{{ selinux_flag }} \
+  -v {{ runner_certs_dir }}:/etc/ssl/certs:ro{{ tls_selinux_flag | regex_replace('^:', ',') }} \
+  -v /run/user/{{ runner_uid }}/podman/podman.sock:/var/run/docker.sock{{ selinux_flag }} \
+{% for vol in (container_additional_volumes | default([])) %}
+  -v {{ vol }} \
+{% endfor %}
+{% for arg in (container_additional_args | default([])) %}
+  {{ arg }} \
+{% endfor %}
+  {{ act_runner_image }} daemon
+{% else %}
+Environment=DOCKER_HOST=unix:///var/run/docker.sock
+ExecStart=/usr/bin/docker run --rm \
+  --name gitea-act-runner \
+  -e CONFIG_FILE=${CONFIG_FILE} \
+  -e GITEA_INSTANCE_URL=${GITEA_INSTANCE_URL} \
+  -e GITEA_RUNNER_REGISTRATION_TOKEN=${GITEA_RUNNER_REGISTRATION_TOKEN} \
+  -e GITEA_RUNNER_NAME=${GITEA_RUNNER_NAME} \
+  -e GITEA_RUNNER_LABELS=${GITEA_RUNNER_LABELS} \
+  -e DOCKER_HOST=${DOCKER_HOST} \
+  -v {{ (expanded_data_dir | default(data_dir)) }}:/data{{ selinux_flag }} \
+  -v {{ runner_certs_dir }}:/etc/ssl/certs:ro{{ tls_selinux_flag | regex_replace('^:', ',') }} \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+{% for vol in (container_additional_volumes | default([])) %}
+  -v {{ vol }} \
+{% endfor %}
+{% for arg in (container_additional_args | default([])) %}
+  {{ arg }} \
+{% endfor %}
+  {{ act_runner_image }} daemon
+{% endif %}
 Restart=always
+RestartSec={{ service_restart_sec }}s
 
 [Install]
 WantedBy=multi-user.target

@@ -104,6 +104,65 @@
   ansible.builtin.include_tasks: engine.yml
   when: act_runner_state != 'absent'
 
+- name: "Env | Ensure XDG_RUNTIME_DIR exported in runner shell profiles"
+  block:
+    - name: "Env | Export XDG_RUNTIME_DIR in .bashrc"
+      ansible.builtin.lineinfile:
+        path: "{{ runner_home }}/.bashrc"
+        create: true
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+        regexp: '^\s*export\s+XDG_RUNTIME_DIR='
+        line: 'export XDG_RUNTIME_DIR=/run/user/$(id -u {{ runner_user }})'
+      become: true
+      when: runner_home is defined
+
+    - name: "Env | Export XDG_RUNTIME_DIR in .profile"
+      ansible.builtin.lineinfile:
+        path: "{{ runner_home }}/.profile"
+        create: true
+        owner: "{{ runner_user }}"
+        group: "{{ runner_user }}"
+        mode: "0644"
+        regexp: '^\s*export\s+XDG_RUNTIME_DIR='
+        line: 'export XDG_RUNTIME_DIR=/run/user/$(id -u {{ runner_user }})'
+      become: true
+      when: runner_home is defined
+  when:
+    - act_runner_state != 'absent'
+    - not ansible_check_mode
+
+- name: "Env | Verify XDG_RUNTIME_DIR for runner (login shell)"
+  block:
+    - name: "Env | Capture XDG_RUNTIME_DIR via bash -lc"
+      ansible.builtin.shell: |
+        bash -lc 'printf %s "$XDG_RUNTIME_DIR"'
+      args:
+        executable: /bin/bash
+      become: true
+      become_user: "{{ runner_user }}"
+      register: xdg_runtime_echo
+      changed_when: false
+
+    - name: "Env | Compute expected XDG_RUNTIME_DIR"
+      ansible.builtin.set_fact:
+        expected_xdg_runtime_dir: "/run/user/{{ runner_uid }}"
+
+    - name: "Env | Show resolved XDG_RUNTIME_DIR"
+      ansible.builtin.debug:
+        msg: "runner_user={{ runner_user }} XDG_RUNTIME_DIR='{{ xdg_runtime_echo.stdout | default('') }}' expected='{{ expected_xdg_runtime_dir }}'"
+
+    - name: "Env | Assert XDG_RUNTIME_DIR matches expected runtime dir"
+      ansible.builtin.assert:
+        that:
+          - xdg_runtime_echo.stdout | default('') == expected_xdg_runtime_dir
+        fail_msg: "XDG_RUNTIME_DIR is not set correctly for {{ runner_user }}. Ensure login shell reads ~/.profile or update profile snippets."
+  when:
+    - act_runner_state != 'absent'
+    - act_runner_verify_xdg | bool
+    - not ansible_check_mode
+
 - name: "Config | Generate config.yaml if missing"
   ansible.builtin.include_tasks: generate_config.yml
   when: act_runner_state != 'absent'

@@ -25,6 +25,9 @@ Environment=DOCKER_HOST=unix:///var/run/docker.sock
 #   '/var/run/docker.sock' inside the container to satisfy tools expecting that path.
 ExecStart=/usr/bin/podman run --rm \
   --name gitea-act-runner \
+  --userns=keep-id \
+  --group-add keep-groups \
+  --security-opt label=disable \
   -e CONFIG_FILE=${CONFIG_FILE} \
   -e GITEA_INSTANCE_URL=${GITEA_INSTANCE_URL} \
   -e GITEA_RUNNER_REGISTRATION_TOKEN=${GITEA_RUNNER_REGISTRATION_TOKEN} \
@@ -40,7 +43,7 @@ ExecStart=/usr/bin/podman run --rm \
 {% for arg in (container_additional_args | default([])) %}
   {{ arg }} \
 {% endfor %}
-  {{ act_runner_image }}
+  {{ act_runner_image }} daemon
 {% else %}
 Environment=DOCKER_HOST=unix:///var/run/docker.sock
 # Mount semantics (Docker engine case):
@@ -64,7 +67,7 @@ ExecStart=/usr/bin/docker run --rm \
 {% for arg in (container_additional_args | default([])) %}
   {{ arg }} \
 {% endfor %}
-  {{ act_runner_image }}
+  {{ act_runner_image }} daemon
 {% endif %}
 Restart=always
 RestartSec={{ service_restart_sec }}s
