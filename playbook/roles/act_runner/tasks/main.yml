@@ -148,6 +148,18 @@
     - container_engine == 'podman'
     - not ansible_check_mode
 
+- name: "Preflight | Summary (podman API)"
+  ansible.builtin.debug:
+    msg: >-
+      [Preflight] podman.socket={{ 'active' if (preflight_user_socket.rc | default(3)) == 0 else 'inactive' }};
+      socket_file={{ 'present' if (preflight_sock_stat.stat.exists | default(false)) else 'missing' }};
+      api_probe={{ 'ok' if (preflight_api.rc | default(1)) == 0 else 'skipped/fail' }};
+      result={{ 'PASS' if ((preflight_user_socket.rc | default(3)) == 0 and (preflight_sock_stat.stat.exists | default(false))) else 'FAIL' }}
+  when:
+    - act_runner_state != 'absent'
+    - container_engine == 'podman'
+    - not ansible_check_mode
+
 - name: "Preflight | Fail if API socket unreachable"
   ansible.builtin.fail:
     msg: >-
